@@ -42,9 +42,10 @@ enum class Status : std::uint8_t {
                   // any layer count is a cubemap array and is accepted; a level count of 0 is read as 1
   BadIndex,       // a section offset or length is misaligned, outside the buffer, or overlaps another section
   BadLevelIndex,  // a level range is misaligned, outside the buffer, out of order, empty, or inconsistent with the scheme
-  BadDfd,         // the descriptor is truncated, is not the KHR basic descriptor, or gives no bytes per block; for
-                  // models other than ETC1S and UASTC also a sample outside the block or samples whose total exceeds
-                  // bytesPlane0 * 8 (a total under the block is not rejected)
+  BadDfd,         // the descriptor is malformed. That is the rule; the causes named here are examples, not the whole
+                  // set: truncated, a version other than 2, blocks that do not tile the section, no bytes per block,
+                  // and, for models other than ETC1S and UASTC, a sample outside the block or samples whose total
+                  // exceeds bytesPlane0 * 8 (a total under the block is not rejected)
   BadKvd,         // key/value data is truncated or a key is not terminated inside its entry
   LimitExceeded,  // a Limits value is exceeded
   Unsupported     // a valid container outside the subset: a reserved or vendor scheme, or global data for a scheme
@@ -141,11 +142,13 @@ struct ParseResult {
 //  5. section placement: descriptor and key/value offsets 4-byte aligned, global data 8-byte aligned, a zero offset
 //     wherever the length is zero, every section inside the buffer, no two sections overlapping the header, the level
 //     index or each other -> BadIndex.
-//  6. descriptor: a zero length (the descriptor is required, so there is no absent form), a total size outside the
-//     section or unequal to dfdByteLength, a block size outside the section, a first block that is not vendor 0 type 0
-//     (otherwise Unsupported), a block dimension below 1, bytes per block below 1 -> BadDfd.
-//     For models other than ETC1S and UASTC, a sample whose bitOffset + bitLength exceeds bytesPlane0 * 8, or samples
-//     whose bit lengths total more than bytesPlane0 * 8 -> BadDfd; a total under bytesPlane0 * 8 is not rejected here.
+//  6. descriptor: BadDfd means the descriptor is malformed. That is the rule; the causes named here are examples, not
+//     the whole set. A first block that is not vendor 0 type 0 is Unsupported. Examples of BadDfd: a zero length (the
+//     descriptor is required, so there is no absent form), a total size outside the section or unequal to
+//     dfdByteLength, a block size outside the section, a version other than 2, blocks that do not tile the section, a
+//     block dimension below 1, bytes per block below 1, and, for models other than ETC1S and UASTC, a sample whose
+//     bitOffset + bitLength exceeds bytesPlane0 * 8 or samples whose bit lengths total more than bytesPlane0 * 8 (a
+//     total under bytesPlane0 * 8 is not rejected here).
 //  7. key/value entries: each entry is a 4-byte length, then that many bytes of key and value, then 0 to 3 padding bytes
 //     that bring the next entry to a 4-byte boundary. The length covers the key, its NUL and the value, excludes the
 //     padding, and must be at least 2; the key ends at the first NUL and must not be empty; an entry that runs past the
