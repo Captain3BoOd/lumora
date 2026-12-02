@@ -112,8 +112,6 @@ Status attribute_libktx_failure(const std::uint8_t* data, std::size_t size, cons
       case SrgbProbe::NoMemory: return Status::LimitExceeded;
       case SrgbProbe::NotThisRule: break;
     }
-    // Not the sRGB rule: an uncompressed model with no samples is a defective descriptor.
-    if (d.color_model < KHR_DF_MODEL_DXT1A && d.sample_count == 0) return Status::BadDfd;
   }
   return Status::BadHeader;
 }
@@ -283,6 +281,9 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
     }
   }
   if (framed.bytes_per_block == 0) return fail(Status::BadDfd);
+  // A basic block with no samples is malformed. libktx reads the first sample of the block without checking that
+  // one exists, so this must be rejected here, before libktx is asked.
+  if (framed.sample_count == 0) return fail(Status::BadDfd);
   // Sample consistency, for the models libktx sizes from the samples (everything but ETC1S and UASTC, whose single
   // sample is the whole block). KTX 2.0 uses one plane, so only bytesPlane0 counts; the high nibble of a sample's
   // channel type holds qualifier flags (linear, exponent, signed, float), not a plane index. Every sample must have

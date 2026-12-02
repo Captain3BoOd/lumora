@@ -13,6 +13,8 @@ Anything outside this list returns `Unsupported`, never a guess:
   and vendor schemes, and global data on a scheme that has none, are `Unsupported`.
 - The first descriptor block of the data format descriptor, which must be the KHR basic descriptor (vendor id 0,
   descriptor type 0). Any other first block is `Unsupported`.
+- A basic descriptor block with no samples gives `BadDfd`. libktx reads the first sample without checking that one
+  exists, so this is checked before libktx is asked.
 - For models other than ETC1S and UASTC, a descriptor sample that lies outside the block, or samples whose total
   exceeds the block, gives `BadDfd`. A total under the block is not rejected by this check.
 - No Vulkan format table: `vkFormat` is recorded as it stands and never cross-checked against the descriptor, and

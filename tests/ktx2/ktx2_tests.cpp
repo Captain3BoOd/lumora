@@ -970,6 +970,14 @@ TEST_CASE("libktx refusals of invalid files keep the status that names the defec
     m[dfd_off + 4 + 24 + 16 * 3] = 31;  // last sample starts at bit 31 and is 8 bits long
     parse_expect(m, Status::BadDfd);
   }
+  SECTION("a descriptor with no samples is a bad descriptor") {
+    // A 28-byte descriptor (4 + the 24-byte block header) with zero samples. libktx reads past it on this input.
+    CaseDef def = *case_def("min2d");
+    def.samples = 0;
+    const std::vector<std::uint8_t> m = build(def);
+    CHECK(get32(m, 52) == 28u);
+    parse_expect(m, Status::BadDfd);
+  }
   SECTION("sRGB transfer with no samples is a bad descriptor, not the sRGB library limit") {
     CaseDef def = *case_def("min2d");
     def.tf = 2;
