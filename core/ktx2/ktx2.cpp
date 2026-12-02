@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -60,13 +61,38 @@ Descriptor descriptor_from_dfd(const std::uint8_t* dfd) {
   return d;
 }
 
+// libktx's refusal of an sRGB transfer function on a format that is not sRGB but has an sRGB variant. The spec only
+// recommends against that combination, so the file is legal. The check is isolated by parsing a copy of the buffer
+// with the transfer function changed to linear: if libktx then accepts the file, the transfer function was the whole
+// reason it refused, which also proves the vkFormat is known to libktx. The copy is allocated without exceptions.
+enum class SrgbProbe { Fired, NotThisRule, NoMemory };
+SrgbProbe srgb_rule_fired(const std::uint8_t* data, std::size_t size, std::uint64_t dfd_offset) {
+  std::uint8_t* copy = new (std::nothrow) std::uint8_t[size];
+  if (copy == nullptr) return SrgbProbe::NoMemory;
+  std::memcpy(copy, data, size);
+  copy[dfd_offset + 14] = static_cast<std::uint8_t>(KHR_DF_TRANSFER_LINEAR);  // dfd + 14 is inside the section
+  ktxTexture2* probe = nullptr;
+  const KTX_error_code r =
+      ktxTexture2_CreateFromMemory(copy, static_cast<ktx_size_t>(size), KTX_TEXTURE_CREATE_NO_FLAGS, &probe);
+  if (r == KTX_SUCCESS) ktxTexture2_Destroy(probe);
+  delete[] copy;
+  return r == KTX_SUCCESS ? SrgbProbe::Fired : SrgbProbe::NotThisRule;
+}
+
 // libktx reports one code for every structural failure, so a failure after our own checks have passed is one of
-// the rules libktx adds on top of the contract. Attribute it to the closest existing status.
-Status attribute_libktx_failure(const Descriptor& d, Scheme scheme, std::uint32_t vk_format,
-                                std::uint64_t dfd_offset, std::uint64_t dfd_length, std::uint64_t kvd_offset,
-                                std::uint64_t kvd_length, KTX_error_code e) {
-  if (e == KTX_UNSUPPORTED_FEATURE || e == KTX_UNSUPPORTED_TEXTURE_TYPE) return Status::Unsupported;
+// the rules libktx adds on top of the contract. Unsupported is used only for a file that is valid under the KTX 2.0
+// specification and that libktx cannot read; a file that is not valid keeps the status that names its defect.
+Status attribute_libktx_failure(const std::uint8_t* data, std::size_t size, const Descriptor& d, Scheme scheme,
+                                std::uint32_t vk_format, bool three_d_array, std::uint64_t dfd_offset,
+                                std::uint64_t dfd_length, std::uint64_t kvd_offset, std::uint64_t kvd_length,
+                                KTX_error_code e) {
   if (e == KTX_OUT_OF_MEMORY) return Status::LimitExceeded;
+  // KTX_UNSUPPORTED_TEXTURE_TYPE: the descriptor passed our framing, version and block-size checks, so what is left
+  // is a layout libktx cannot size (a depth or stencil sample group it has no rule for). A valid file.
+  if (e == KTX_UNSUPPORTED_TEXTURE_TYPE) return Status::Unsupported;
+  // KTX_UNSUPPORTED_FEATURE: the scheme is already checked, so the causes are a 3D array texture (a valid file that
+  // libktx has no support for) or a vkFormat value libktx does not define, which is not a valid file.
+  if (e == KTX_UNSUPPORTED_FEATURE) return three_d_array ? Status::Unsupported : Status::BadHeader;
   // libktx requires the key/value data to start immediately after the descriptor.
   if (kvd_length != 0 && kvd_offset != align_up4(dfd_offset + dfd_length)) return Status::BadKvd;
   // libktx requires the ETC1S and UASTC models to describe 4x4x1 blocks.
@@ -78,11 +104,15 @@ Status attribute_libktx_failure(const Descriptor& d, Scheme scheme, std::uint32_
     if (d.color_model != KHR_DF_MODEL_ETC1S) return Status::BadDfd;
     if (vk_format != 0) return Status::BadHeader;
   }
-  // libktx refuses an sRGB transfer function on a format that is not sRGB but has an sRGB variant. The
-  // spec only recommends against that combination, so the file is legal and this is a library limit.
-  // Reaching this line with an sRGB transfer means that check fired: an sRGB or undefined format would
-  // have passed it, and every other rejection libktx makes is attributed above.
-  if (d.transfer_function == KHR_DF_TRANSFER_SRGB) return Status::Unsupported;
+  if (d.transfer_function == KHR_DF_TRANSFER_SRGB) {
+    switch (srgb_rule_fired(data, size, dfd_offset)) {
+      case SrgbProbe::Fired: return Status::Unsupported;
+      case SrgbProbe::NoMemory: return Status::LimitExceeded;
+      case SrgbProbe::NotThisRule: break;
+    }
+    // Not the sRGB rule: an uncompressed model with no samples is a defective descriptor.
+    if (d.color_model < KHR_DF_MODEL_DXT1A && d.sample_count == 0) return Status::BadDfd;
+  }
   return Status::BadHeader;
 }
 
@@ -240,6 +270,16 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
   const std::uint32_t dtype = vendor_type >> 16u;
   if (vendor != 0 || dtype != 0) return fail(Status::Unsupported);
   const Descriptor framed = descriptor_from_dfd(dfd);
+  if (framed.version != 2) return fail(Status::BadDfd);  // the KHR basic descriptor version of KTX 2.0
+  {  // the descriptor blocks must tile the section exactly
+    std::uint64_t pos = 4;
+    while (pos < dfd_total_size) {
+      if (pos + 8 > dfd_total_size) return fail(Status::BadDfd);
+      const std::uint64_t size_of_block = read_u32(dfd + pos + 4) >> 16u;
+      if (size_of_block < 8 || pos + size_of_block > dfd_total_size) return fail(Status::BadDfd);
+      pos += size_of_block;
+    }
+  }
   if (framed.bytes_per_block == 0) return fail(Status::BadDfd);
 
   // 7. Key/value data framing: 4-byte length, key with its NUL, value, then padding to a 4-byte boundary. The
@@ -308,8 +348,9 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
   const KTX_error_code ktx_result =
       ktxTexture2_CreateFromMemory(data, static_cast<ktx_size_t>(size), KTX_TEXTURE_CREATE_NO_FLAGS, &texture);
   if (ktx_result != KTX_SUCCESS) {
-    const Status attributed = attribute_libktx_failure(framed, scheme, vk_format, dfd_offset, dfd_length,
-                                                       kvd_offset, kvd_length, ktx_result);
+    const Status attributed =
+        attribute_libktx_failure(data, size, framed, scheme, vk_format, raw_depth > 0 && raw_layers > 0, dfd_offset,
+                                 dfd_length, kvd_offset, kvd_length, ktx_result);
     return fail(attributed);
   }
   // libktx owns the texture until it is destroyed here; nothing of its memory escapes: the descriptor, the

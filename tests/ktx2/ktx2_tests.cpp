@@ -918,3 +918,37 @@ TEST_CASE("libktx narrowings: stricter than the contract, mapped to the closest 
     parse_expect(build(def), Status::Unsupported);
   }
 }
+
+TEST_CASE("libktx refusals of invalid files keep the status that names the defect", "[ktx2]") {
+  // libktx answers these with its unsupported codes or with one generic code. The reader must not turn an invalid
+  // file into Unsupported: Unsupported is for valid files outside the subset or that libktx cannot read.
+  SECTION("descriptor version 0 is a bad descriptor") {
+    CaseDef def = *case_def("min2d");
+    def.ver = 0;
+    parse_expect(build(def), Status::BadDfd);
+  }
+  SECTION("descriptor blocks that do not tile the section are a bad descriptor") {
+    std::vector<std::uint8_t> m = build(*case_def("min2d"));
+    const std::uint32_t dfd_off = get32(m, 48);
+    put32(m, dfd_off + 8, 24u << 16 | 2);  // first block claims 24 of its 88 bytes
+    parse_expect(m, Status::BadDfd);
+  }
+  SECTION("a vkFormat value that Vulkan does not define is a bad header") {
+    CaseDef def = *case_def("min2d");
+    def.vk = 0x7fff0001u;
+    parse_expect(build(def), Status::BadHeader);
+    def.tf = 2;  // with an sRGB transfer function as well
+    parse_expect(build(def), Status::BadHeader);
+  }
+  SECTION("sRGB transfer with no samples is a bad descriptor, not the sRGB library limit") {
+    CaseDef def = *case_def("min2d");
+    def.tf = 2;
+    def.samples = 0;
+    parse_expect(build(def), Status::BadDfd);
+  }
+  SECTION("the sRGB library limit still gives Unsupported for a legal sRGB-on-UNORM file") {
+    CaseDef def = *case_def("min2d");
+    def.tf = 2;
+    parse_expect(build(def), Status::Unsupported);
+  }
+}

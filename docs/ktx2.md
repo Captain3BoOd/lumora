@@ -28,7 +28,7 @@ identifier, the limits the header settles, header fields and scheme, section pla
 framing, key/value framing, and the level index. libktx does not make these checks and reports every structural
 failure as one code, so they stay ours and their statuses stay exact. Only after all of them pass does libktx parse
 the buffer. A failure there is a rule libktx adds beyond the contract; it is attributed to the closest existing
-status from the container fields, never to `Unsupported` unless libktx truly cannot handle the format.
+status from the container fields. Unsupported is used when the file is valid under the KTX 2.0 specification and either lies outside the subset this module supports, meaning a supercompression scheme above 3, global data on a scheme that has none, or a first DFD block that is not vendor 0 type 0, or cannot be read by libktx; a file that is not valid keeps the status that names its defect.
 
 Boundary rules: `ktx.h` appears in `ktx2.cpp` and nowhere else, no libktx type appears in the public interface, no
 exception crosses the boundary (the create call is `noexcept` C), and every libktx result maps to a `Status`.
@@ -65,7 +65,7 @@ count of 0) and why the `KTXorientation` values are `numDimensions + 1` bytes lo
 `digest_container` is FNV-1a 64 over the canonical stream the contract in `ktx2.h` lists. The key/value pairs are
 hashed in sorted key order, not file order and not libktx's list order: byte-wise lexicographic on the key bytes
 (memcmp order; a strict prefix sorts before its extension). Keys are unique in a parsed container, so the order is
-total and the digest cannot depend on the library. The golden digests in the tests are frozen constants generated
+total and the digest cannot depend on the library. The level width, height and depth in the stream are derived values, not file fields: width is max(1, floor(pixelWidth / 2^level)), and the same for height from pixelHeight and depth from pixelDepth. The golden digests in the tests are frozen constants generated
 against this sorted order.
 
 ## Statuses
