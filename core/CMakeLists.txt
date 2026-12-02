@@ -76,6 +76,12 @@ if(LUMORA_ENABLE_SPIRV_CROSS)
   target_compile_definitions(lumora_core PUBLIC LUMORA_HAS_SPIRV_CROSS=1)
   message(STATUS "Lumora: SPIRV-Cross converter enabled")
 endif()
+# KTX 2.0 container reader dependency for core/ktx2. The link has no consumer until the wrapper lands in the
+# next pull request; the dependency is wired here so that pull request only changes core/ktx2.
+include(Dependencies)
+lumora_fetch_ktx()
+target_link_libraries(lumora_core PRIVATE ktx_read)
+
 target_sources(lumora_core PRIVATE scene/settings.cpp)
 
 # Sandboxed Lua host for the M3S slice (docs/scripting-slice.md). Off by default; the CI test entry point turns it on.
