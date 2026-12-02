@@ -32,6 +32,8 @@ failure as one code, so they stay ours and their statuses stay exact. Only after
 the buffer. A failure there is a rule libktx adds beyond the contract; it is attributed to the closest existing
 status from the container fields. Unsupported is used when the file is valid under the KTX 2.0 specification and either lies outside the subset this module supports, meaning a supercompression scheme above 3, global data on a scheme that has none, or a first DFD block that is not vendor 0 type 0, or cannot be read by libktx; a file that is not valid keeps the status that names its defect.
 
+An unknown vkFormat is reported as Unsupported, not as a bad header: libktx separates it from a prohibited vkFormat, and a value this module does not know may come from a newer Vulkan, so the file is not shown to be invalid. A prohibited vkFormat value is a `BadHeader`. An undefined vkFormat (0) is accepted on any scheme and recorded as it stands; BasisLZ requires it (see the table below).
+
 Boundary rules: `ktx.h` appears in `ktx2.cpp` and nowhere else, no libktx type appears in the public interface, no
 exception crosses the boundary (the create call is `noexcept` C), and every libktx result maps to a `Status`.
 
@@ -57,9 +59,6 @@ bump can remove one of these, and then the reader accepts the file too.
 | --- | --- | --- |
 | No 3D array texture support | `Unsupported` | "no 3D array textures" |
 | sRGB transfer on a non-sRGB format that has an sRGB variant is refused, though the spec only recommends against it | `Unsupported` | "sRGB transfer on a non-sRGB format that has an sRGB variant" |
-| A `vkFormat` value libktx does not define (a prohibited value stays `BadHeader`) | `Unsupported` | "a vkFormat value that Vulkan does not define stays Unsupported" |
-
-An unknown vkFormat is reported as Unsupported, not as a bad header: libktx separates it from a prohibited vkFormat, and a value this module does not know may come from a newer Vulkan, so the file is not shown to be invalid.
 
 The corpus in the tests is built so that libktx accepts every valid case; that is why the uncompressed cases carry
 four channel samples in the descriptor (libktx interprets the samples of an uncompressed model and refuses a sample
