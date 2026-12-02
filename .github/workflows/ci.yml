@@ -306,9 +306,13 @@ jobs:
             adb shell cmd -l | grep -i wallpaper || echo "no wallpaper shell service listed"
             adb shell settings put global hidden_api_policy 1 || true
             ./gradlew --no-daemon connected${{ matrix.flavor }}DebugAndroidTest || ./gradlew --no-daemon connected${{ matrix.flavor }}DebugAndroidTest
+            # The wallpaper test writes its capture and reference here; pull them into the reports tree so the
+            # artifact carries them whether the lane is green or red. The path is relative to android/, which
+            # is this step's working directory. A missing directory is not an error: not every lane runs it.
+            adb pull /sdcard/Android/data/dev.lumora.app/files/wallpaper-test app/build/reports/wallpaper-test || true
             adb logcat -d -s System.out:I LumoraEngine:I | tail -40 || true
-      - name: Upload test reports on failure
-        if: failure()
+      - name: Upload test reports and captures
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-emulator-reports-${{ matrix.api }}-${{ matrix.flavor }}
