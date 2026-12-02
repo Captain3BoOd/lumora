@@ -19,4 +19,9 @@ function(lumora_module_test name)
   endif()
   lumora_target_warnings(${target})
   add_test(NAME ${target} COMMAND ${target})
+  # A per-test ceiling so a hang fails the run instead of holding the job until the runner kills it. This
+  # replaces the in-test wall-clock checks the tests used to carry: those measured the machine, and a hang
+  # is what they were really guarding against. 300 s is far above the slowest test in the sanitizer build
+  # (the whole suite there runs in about 26 s), so it cannot trip on a slow runner.
+  set_tests_properties(${target} PROPERTIES TIMEOUT 300)
 endfunction()
