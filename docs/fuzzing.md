@@ -14,6 +14,7 @@ Lumora fuzzes every parser that reads untrusted input. The targets live in `tool
 | `fuzz_ppm` | `decode_ppm` with a 256 pixel dimension limit | a decoded image is valid and survives `encode_ppm` / `decode_ppm` |
 | `fuzz_animclip` | `parse_clip_json` | accepted clips: every track passes `validate_track`, the clip duration is finite, and `sample_track` returns finite values at five times |
 | `fuzz_atlas` | `pack_atlas` and `atlas_index_json` on a few tiny images built from the input bytes, with small limits | accepted atlases: valid image inside the limits, entries inside the image and not overlapping, non-empty index; failures give an empty index |
+| `fuzz_ktx2` | `ktx2::parse` with a 1 MiB file limit | level views stay inside the caller's buffer with descending offsets, `image_bytes` keeps its documented index/scheme/extent order, the digest is stable, a failure leaves the container empty |
 
 A failed invariant calls `std::abort()`, so it shows up as a crash.
 
