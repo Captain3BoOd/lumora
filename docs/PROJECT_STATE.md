@@ -32,6 +32,22 @@ M3, Scene format and packer (M0, M1 and M2 are done). Exit criteria: see `docs/m
 - M1: GLES backend first slice on Mesa llvmpipe with a triangle golden image (CI-verified software evidence); CodeQL workflow green.
 - M0 carry-over (not exit criteria): WARP and software-Vulkan spike, GNOME spike start, DXC and glslang pins, CodeQL, feature-test header check, version drift failure, branch protection (owner repository setting).
 
+## Merged on 2026-12-02, second round
+- #189 2cfd304 gradle wrapper to 9.9.3.
+- #196 5f7831e xxh32 removed; default ctest entries 92, CI configuration 94.
+- #198 0c042ef RHI offscreen pixel-readback test, which is now where the GLES proof of drawing lives.
+- #200 fe81273 decfmt removed; default configuration 91 on this host, that run's CI 93 of 93.
+- #201 cead799 codeql-action init and analyze pinned together.
+- #202 738079c the last two wall-clock bounds removed, per-test ctest timeout of 300 s in their place.
+- #203 3b88ce2 the emulator lane pulls the wallpaper capture and reference and uploads the reports artifact on every run. Its evidence lines sat after the line that fails, so a red lane never reached them; #204 fixes that.
+- #204 ec4cb2a evidence collected on the same line as the test run, APKs left installed, files read through run-as from internal storage. Verified on a red lane, artifact 15583493808.
+- #199 f5727d2 a descriptor block with no samples is a bad descriptor in our own parse, before the pinned library is asked.
+- #197 637a084 the Android wallpaper draws the packaged scene as its primary content, with the RHI demo as the fallback.
+
+Test counts at the end of the round, measured by configuring the tree: 93 in the default configuration and 94 in the Lua configuration on ec4cb2a.
+
+Evidence rule for the Android lanes: a lane's artifact is the evidence, and a red lane is the case that matters. A claim that a lane collects something is settled by reading the artifact of a lane that failed, not by reading the workflow file.
+
 ## Known failures
 - Maven Central occasionally rate-limits hosted runners (HTTP 429); Gradle jobs cache and retry.
 - ASan job runs with leak detection off (third-party llvmpipe allocations).
