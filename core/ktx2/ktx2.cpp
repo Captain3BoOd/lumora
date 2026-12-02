@@ -63,9 +63,8 @@ Descriptor descriptor_from_dfd(const std::uint8_t* dfd) {
 // libktx reports one code for every structural failure, so a failure after our own checks have passed is one of
 // the rules libktx adds on top of the contract. Attribute it to the closest existing status.
 Status attribute_libktx_failure(const Descriptor& d, Scheme scheme, std::uint32_t vk_format,
-                                std::uint32_t pixel_depth, std::uint32_t layer_count, std::uint64_t dfd_offset,
-                                std::uint64_t dfd_length, std::uint64_t kvd_offset, std::uint64_t kvd_length,
-                                KTX_error_code e) {
+                                std::uint64_t dfd_offset, std::uint64_t dfd_length, std::uint64_t kvd_offset,
+                                std::uint64_t kvd_length, KTX_error_code e) {
   if (e == KTX_UNSUPPORTED_FEATURE || e == KTX_UNSUPPORTED_TEXTURE_TYPE) return Status::Unsupported;
   if (e == KTX_OUT_OF_MEMORY) return Status::LimitExceeded;
   // libktx requires the key/value data to start immediately after the descriptor.
@@ -79,8 +78,11 @@ Status attribute_libktx_failure(const Descriptor& d, Scheme scheme, std::uint32_
     if (d.color_model != KHR_DF_MODEL_ETC1S) return Status::BadDfd;
     if (vk_format != 0) return Status::BadHeader;
   }
-  // libktx refuses a 3D texture with layers.
-  if (pixel_depth > 1 && layer_count > 1) return Status::BadHeader;
+  // libktx refuses an sRGB transfer function on a format that is not sRGB but has an sRGB variant. The
+  // spec only recommends against that combination, so the file is legal and this is a library limit.
+  // Reaching this line with an sRGB transfer means that check fired: an sRGB or undefined format would
+  // have passed it, and every other rejection libktx makes is attributed above.
+  if (d.transfer_function == KHR_DF_TRANSFER_SRGB) return Status::Unsupported;
   return Status::BadHeader;
 }
 
@@ -306,8 +308,8 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
   const KTX_error_code ktx_result =
       ktxTexture2_CreateFromMemory(data, static_cast<ktx_size_t>(size), KTX_TEXTURE_CREATE_NO_FLAGS, &texture);
   if (ktx_result != KTX_SUCCESS) {
-    const Status attributed = attribute_libktx_failure(framed, scheme, vk_format, pixel_depth, layer_count,
-                                                       dfd_offset, dfd_length, kvd_offset, kvd_length, ktx_result);
+    const Status attributed = attribute_libktx_failure(framed, scheme, vk_format, dfd_offset, dfd_length,
+                                                       kvd_offset, kvd_length, ktx_result);
     return fail(attributed);
   }
   // libktx owns the texture until it is destroyed here; nothing of its memory escapes: the descriptor, the
@@ -391,11 +393,18 @@ std::uint64_t digest_container(const Container& c) {
     fnv_u64(h, l.uncompressed_length);
   }
   fnv_u32(h, static_cast<std::uint32_t>(c.key_values.size()));
-  for (const KeyValue& kv : c.key_values) {
-    fnv_u32(h, static_cast<std::uint32_t>(kv.key.size()));
-    fnv_bytes(h, reinterpret_cast<const std::uint8_t*>(kv.key.data()), kv.key.size());
-    fnv_u32(h, static_cast<std::uint32_t>(kv.value.size()));
-    fnv_bytes(h, kv.value.data(), kv.value.size());
+  // The pair order in libktx's key/value list is the library's own, so the digest sorts the pairs by key
+  // first: byte-wise lexicographic on the key bytes (memcmp order; a strict prefix sorts before its
+  // extension). Keys are unique in a parsed container, so the order is total.
+  std::vector<const KeyValue*> sorted;
+  sorted.reserve(c.key_values.size());
+  for (const KeyValue& kv : c.key_values) sorted.push_back(&kv);
+  std::sort(sorted.begin(), sorted.end(), [](const KeyValue* a, const KeyValue* b) { return a->key < b->key; });
+  for (const KeyValue* kv : sorted) {
+    fnv_u32(h, static_cast<std::uint32_t>(kv->key.size()));
+    fnv_bytes(h, reinterpret_cast<const std::uint8_t*>(kv->key.data()), kv->key.size());
+    fnv_u32(h, static_cast<std::uint32_t>(kv->value.size()));
+    fnv_bytes(h, kv->value.data(), kv->value.size());
   }
   return h;
 }

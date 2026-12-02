@@ -283,7 +283,7 @@ static const GoldenCase kGoldens[] = {
    {2, 2, 1, 1, 0, 1, 1, 1, 4, 4},
    {{8, 8, 1, 240, 256, 256}},
    {{"a", {}}, {"KTXorientation", {0x53, 0x3d, 0x72}}, {"odd", {0x01, 0x02, 0x03}}},
-   0, 0, 496, 0x58348d693b44a421ull},
+   0, 0, 496, 0x14162d07635c85a5ull},
   {"levelcount0", Scheme::None, 37, 1, 4, 4, 1, 1, 1,
    {2, 2, 1, 1, 0, 1, 1, 1, 4, 4},
    {{4, 4, 1, 196, 64, 64}},
@@ -885,35 +885,36 @@ TEST_CASE("deterministic random-byte sweep", "[ktx2]") {
 }
 
 TEST_CASE("libktx narrowings: stricter than the contract, mapped to the closest status", "[ktx2]") {
-  // Each input below is a container the contract's own checks accept but libktx rejects. The
-  // expected statuses were verified against libktx v4.4.2 (KTX-Software, read-only build).
-  {  // libktx requires the key/value data to immediately follow the descriptor
+  // Each input below is a container the contract's own checks accept but libktx rejects; every status was
+  // verified against the built ktx_read library (KTX-Software v4.4.2) before it was pinned. The first four
+  // sections are spec rules the contract never checked; the last two are limits of the library we depend on.
+  SECTION("key/value data must immediately follow the descriptor") {
     parse_expect(build(*case_def("kvspread"), 4), Status::BadKvd);
   }
-  {  // libktx requires 4x4x1 blocks for the ETC1S model
+  SECTION("ETC1S and UASTC models describe 4x4x1 blocks") {
     CaseDef def = *case_def("bc");
     def.bw = 2;
     def.bh = 2;
     parse_expect(build(def), Status::BadDfd);
   }
-  {  // libktx requires the ETC1S model under the BasisLZ scheme
+  SECTION("BasisLZ carries the ETC1S model") {
     CaseDef def = *case_def("basis");
     def.cm = 166;
     parse_expect(build(def), Status::BadDfd);
   }
-  {  // libktx requires an undefined Vulkan format under the BasisLZ scheme
+  SECTION("BasisLZ requires an undefined Vulkan format") {
     CaseDef def = *case_def("basis");
     def.vk = 37;
     parse_expect(build(def), Status::BadHeader);
   }
-  {  // libktx has no support for 3D array textures
+  SECTION("no 3D array textures") {
     CaseDef def = *case_def("zlib3d");
     def.layers = 2;
     parse_expect(build(def), Status::Unsupported);
   }
-  {  // libktx requires the transfer function to match the sRGB-ness of the Vulkan format
+  SECTION("sRGB transfer on a non-sRGB format that has an sRGB variant") {
     CaseDef def = *case_def("min2d");
-    def.tf = 2;  // sRGB transfer on VK_FORMAT_R8G8B8A8_UNORM
-    parse_expect(build(def), Status::BadHeader);
+    def.tf = 2;  // sRGB transfer on VK_FORMAT_R8G8B8A8_UNORM: legal per the spec, refused by libktx
+    parse_expect(build(def), Status::Unsupported);
   }
 }
