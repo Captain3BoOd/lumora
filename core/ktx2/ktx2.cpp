@@ -83,16 +83,18 @@ SrgbProbe srgb_rule_fired(const std::uint8_t* data, std::size_t size, std::uint6
 // the rules libktx adds on top of the contract. Unsupported is used only for a file that is valid under the KTX 2.0
 // specification and that libktx cannot read; a file that is not valid keeps the status that names its defect.
 Status attribute_libktx_failure(const std::uint8_t* data, std::size_t size, const Descriptor& d, Scheme scheme,
-                                std::uint32_t vk_format, bool three_d_array, std::uint64_t dfd_offset,
+                                std::uint32_t vk_format, std::uint64_t dfd_offset,
                                 std::uint64_t dfd_length, std::uint64_t kvd_offset, std::uint64_t kvd_length,
                                 KTX_error_code e) {
   if (e == KTX_OUT_OF_MEMORY) return Status::LimitExceeded;
   // KTX_UNSUPPORTED_TEXTURE_TYPE: the descriptor passed our framing, version and block-size checks, so what is left
   // is a layout libktx cannot size (a depth or stencil sample group it has no rule for). A valid file.
   if (e == KTX_UNSUPPORTED_TEXTURE_TYPE) return Status::Unsupported;
-  // KTX_UNSUPPORTED_FEATURE: the scheme is already checked, so the causes are a 3D array texture (a valid file that
-  // libktx has no support for) or a vkFormat value libktx does not define, which is not a valid file.
-  if (e == KTX_UNSUPPORTED_FEATURE) return three_d_array ? Status::Unsupported : Status::BadHeader;
+  // KTX_UNSUPPORTED_FEATURE: a 3D array texture, or a vkFormat libktx does not define (it separates that from a
+  // prohibited vkFormat, which is a data error). An unknown vkFormat may come from a newer Vulkan, so the file is
+  // not shown to be invalid. The third place libktx returns this code is a supercompression scheme outside the four
+  // it knows; it is unreachable for us only because our own check rejects a scheme above 3 first.
+  if (e == KTX_UNSUPPORTED_FEATURE) return Status::Unsupported;
   // libktx requires the key/value data to start immediately after the descriptor.
   if (kvd_length != 0 && kvd_offset != align_up4(dfd_offset + dfd_length)) return Status::BadKvd;
   // libktx requires the ETC1S and UASTC models to describe 4x4x1 blocks.
@@ -281,6 +283,22 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
     }
   }
   if (framed.bytes_per_block == 0) return fail(Status::BadDfd);
+  // Sample consistency, for the models libktx sizes from the samples (everything but ETC1S and UASTC, whose single
+  // sample is the whole block). KTX 2.0 uses one plane, so only bytesPlane0 counts; the high nibble of a sample's
+  // channel type holds qualifier flags (linear, exponent, signed, float), not a plane index. Every sample must have
+  // a non-zero bit length and lie inside the block, and the lengths must not add up to more than the block size.
+  if (framed.color_model != KHR_DF_MODEL_ETC1S && framed.color_model != KHR_DF_MODEL_UASTC) {
+    const std::uint64_t block_bits = static_cast<std::uint64_t>(dfd[20]) * 8;
+    std::uint64_t sum = 0;
+    for (std::uint64_t i = 0; i < framed.sample_count; ++i) {
+      const std::uint32_t word = read_u32(dfd + 4 + 24 + 16 * i);  // inside the block: 24 + 16 * count <= blockSize
+      const std::uint64_t bit_offset = word & 0xffffu;
+      const std::uint64_t bit_length = ((word >> 16u) & 0xffu) + 1;
+      if (bit_offset + bit_length > block_bits) return fail(Status::BadDfd);
+      sum += bit_length;
+    }
+    if (sum > block_bits) return fail(Status::BadDfd);  // a total under the block is not shown invalid
+  }
 
   // 7. Key/value data framing: 4-byte length, key with its NUL, value, then padding to a 4-byte boundary. The
   // entries themselves come from libktx below.
@@ -349,7 +367,7 @@ ParseResult parse(const std::uint8_t* data, std::size_t size, const Limits& limi
       ktxTexture2_CreateFromMemory(data, static_cast<ktx_size_t>(size), KTX_TEXTURE_CREATE_NO_FLAGS, &texture);
   if (ktx_result != KTX_SUCCESS) {
     const Status attributed =
-        attribute_libktx_failure(data, size, framed, scheme, vk_format, raw_depth > 0 && raw_layers > 0, dfd_offset,
+        attribute_libktx_failure(data, size, framed, scheme, vk_format, dfd_offset,
                                  dfd_length, kvd_offset, kvd_length, ktx_result);
     return fail(attributed);
   }

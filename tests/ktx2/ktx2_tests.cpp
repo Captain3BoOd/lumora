@@ -933,12 +933,42 @@ TEST_CASE("libktx refusals of invalid files keep the status that names the defec
     put32(m, dfd_off + 8, 24u << 16 | 2);  // first block claims 24 of its 88 bytes
     parse_expect(m, Status::BadDfd);
   }
-  SECTION("a vkFormat value that Vulkan does not define is a bad header") {
+  SECTION("a vkFormat value that Vulkan does not define stays Unsupported") {
+    // It may come from a newer Vulkan, so the file is not shown to be invalid; libktx separates it from a
+    // prohibited vkFormat, which is a data error and stays a bad header.
     CaseDef def = *case_def("min2d");
     def.vk = 0x7fff0001u;
-    parse_expect(build(def), Status::BadHeader);
+    parse_expect(build(def), Status::Unsupported);
     def.tf = 2;  // with an sRGB transfer function as well
-    parse_expect(build(def), Status::BadHeader);
+    parse_expect(build(def), Status::Unsupported);
+  }
+  SECTION("an unknown vkFormat on a 3D array texture is Unsupported") {
+    CaseDef def = *case_def("zlib3d");
+    def.layers = 2;
+    def.vk = 0x7fff0001u;
+    parse_expect(build(def), Status::Unsupported);
+  }
+  SECTION("samples that add up to more than the block size are a bad descriptor") {
+    std::vector<std::uint8_t> m = build(*case_def("min2d"));  // 4 samples of 8 bits in a 4-byte block
+    const std::uint32_t dfd_off = get32(m, 48);
+    m[dfd_off + 4 + 24 + 2] = 8;  // first sample: 9 bits instead of 8, total 33 of 32
+    parse_expect(m, Status::BadDfd);
+  }
+  SECTION("samples that fill the block exactly pass") {
+    parse_expect(build(*case_def("min2d")), Status::Ok);  // total 32 of 32
+  }
+  SECTION("samples that add up to less than the block size are not rejected by the descriptor check") {
+    std::vector<std::uint8_t> m = build(*case_def("min2d"));
+    const std::uint32_t dfd_off = get32(m, 48);
+    m[dfd_off + 4 + 24 + 2] = 6;  // first sample: 7 bits instead of 8, total 31 of 32
+    const ParseResult r = parse(m.data(), m.size(), Limits{});
+    CHECK(r.status != Status::BadDfd);  // what libktx makes of it is attributed as for any libktx result
+  }
+  SECTION("a sample outside the block is a bad descriptor") {
+    std::vector<std::uint8_t> m = build(*case_def("min2d"));
+    const std::uint32_t dfd_off = get32(m, 48);
+    m[dfd_off + 4 + 24 + 16 * 3] = 31;  // last sample starts at bit 31 and is 8 bits long
+    parse_expect(m, Status::BadDfd);
   }
   SECTION("sRGB transfer with no samples is a bad descriptor, not the sRGB library limit") {
     CaseDef def = *case_def("min2d");

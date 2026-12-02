@@ -13,6 +13,8 @@ Anything outside this list returns `Unsupported`, never a guess:
   and vendor schemes, and global data on a scheme that has none, are `Unsupported`.
 - The first descriptor block of the data format descriptor, which must be the KHR basic descriptor (vendor id 0,
   descriptor type 0). Any other first block is `Unsupported`.
+- For models other than ETC1S and UASTC, a descriptor sample that lies outside the block, or samples whose total
+  exceeds the block, gives `BadDfd`. A total under the block is not rejected by this check.
 - No Vulkan format table: `vkFormat` is recorded as it stands and never cross-checked against the descriptor, and
   `typeSize` is recorded as it stands.
 
@@ -55,6 +57,9 @@ bump can remove one of these, and then the reader accepts the file too.
 | --- | --- | --- |
 | No 3D array texture support | `Unsupported` | "no 3D array textures" |
 | sRGB transfer on a non-sRGB format that has an sRGB variant is refused, though the spec only recommends against it | `Unsupported` | "sRGB transfer on a non-sRGB format that has an sRGB variant" |
+| A `vkFormat` value libktx does not define (a prohibited value stays `BadHeader`) | `Unsupported` | "a vkFormat value that Vulkan does not define stays Unsupported" |
+
+An unknown vkFormat is reported as Unsupported, not as a bad header: libktx separates it from a prohibited vkFormat, and a value this module does not know may come from a newer Vulkan, so the file is not shown to be invalid.
 
 The corpus in the tests is built so that libktx accepts every valid case; that is why the uncompressed cases carry
 four channel samples in the descriptor (libktx interprets the samples of an uncompressed model and refuses a sample
